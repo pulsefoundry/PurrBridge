@@ -70,8 +70,8 @@ const PB = (() => {
   }
   // The selected R || C is in series with the switch resistance.
   // Using the admittance directly avoids subtracting two large impedances.
-  function evaluate(m) {
-    const {hz,gain:g,vr,vi,ir,ii,flag,mv} = m, w = 2*Math.PI*hz;
+  function phasors(m) {
+    const {hz,gain:g,vr,vi,ir,ii} = m, w = 2*Math.PI*hz;
     let yr = 1/100000, yi = w*22e-12;
     if (g < 3) {
       const a = 1/[100,1000,10000][g], b = w*[330,100,33][g]*1e-12;
@@ -80,6 +80,12 @@ const PB = (() => {
       yi += b/d;
     }
     const ar = ii*yi-ir*yr, ai = -ir*yi-ii*yr;
+    // Peaks in µV (voltage ADC, gain 2) and µA (sign-corrected DUT current).
+    return {vr,vi,ar,ai};
+  }
+  function evaluate(m) {
+    const {flag,mv}=m, w=2*Math.PI*m.hz;
+    const {vr,vi,ar,ai}=phasors(m);
     const v = Math.hypot(vr,vi)/(2*Math.SQRT2*1000), i = Math.hypot(ar,ai)/Math.SQRT2;
     const quality = flags.filter((_,j) => flag & (1<<j)).join("|") || "OK";
     const out = {...m, v, i, quality, valid:!!(v && i && !flag && mv)};
@@ -117,6 +123,6 @@ const PB = (() => {
       m.seq,m.hz,m.gain,m.mv,m.bias,j*1e6/(m.hz*m.n),...m.wave[j]].join(","));
     return rows.join("\r\n")+"\r\n";
   }
-  return {crc,packet,decode,identity,status,measure,parse,wave,evaluate,replay,csv,traceCSV};
+  return {crc,packet,decode,identity,status,measure,parse,wave,phasors,evaluate,replay,csv,traceCSV};
 })();
 if (typeof module === "object") module.exports = PB;

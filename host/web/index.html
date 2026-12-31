@@ -7,6 +7,8 @@
   <title>PurrBridge · R1B</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="bridge.js"></script>
+  <script defer src="fixture.js"></script>
+  <script defer src="fixture-panel.js"></script>
   <script defer src="archive.js"></script>
   <script defer src="digits.js"></script>
   <script defer src="plots.js"></script>
@@ -29,6 +31,7 @@
     <button id="connect" class="primary"><span>连接电桥</span></button>
   </div>
   <div id="archival" hidden>SWD &nbsp; 2026-12-25</div>
+  <button id="fixtures" aria-haspopup="dialog" aria-controls="fixtureDialog" title="四线夹具测试">开路 / 短路</button>
   <button id="help" title="接线与使用说明">帮助</button>
 </header>
 <main>
@@ -143,6 +146,46 @@
     <span id="safety">仅测已放电的无极性无源器件</span>
   </footer>
 </main>
+<dialog id="fixtureDialog" aria-labelledby="fixtureTitle">
+  <div class="line"><h2 id="fixtureTitle">四线夹具测试</h2><button id="fxClose">关闭</button></div>
+  <div class="pair" id="fxModes" aria-label="测试类型">
+    <button data-fixture="open">开路测试　OPEN</button>
+    <button data-fixture="short">短路测试　SHORT</button>
+  </div>
+  <div class="fx-setup">
+    <svg viewBox="0 0 210 79" aria-hidden="true" class="fx-diagram">
+      <g fill="none" stroke="currentColor" stroke-width="2.5">
+        <path d="M23 45V31L50 12 77 31V45M133 45V31L160 12 187 31V45"/>
+        <path id="fxBar" d="M50 12H160" stroke-width="5" hidden="hidden"/>
+      </g>
+      <g fill="currentColor"><circle cx="50" cy="12" r="4"/><circle cx="160" cy="12" r="4"/></g>
+      <g fill="#ad4130"><circle cx="23" cy="45" r="6"/><circle cx="77" cy="45" r="6"/></g>
+      <g fill="#202728"><circle cx="133" cy="45" r="6"/><circle cx="187" cy="45" r="6"/></g>
+      <g fill="currentColor" text-anchor="middle" font-size="13">
+        <text x="23" y="70">HCUR</text><text x="77" y="70">HPOT</text>
+        <text x="133" y="70">LPOT</text><text x="187" y="70">LCUR</text>
+      </g>
+    </svg>
+    <div><b id="fxWiring"></b><p id="fxInstructions"></p></div>
+  </div>
+  <div class="fx-screen">
+    <div class="line"><span id="fxStatus" role="status"></span><span id="fxCondition"></span></div>
+    <div class="fx-values">
+      <div><span id="fxPrimary"></span><b id="fxValue">—</b></div>
+      <div><span id="fxSecondary"></span><b id="fxOther">—</b></div>
+      <div><span id="fxSpread"></span><b id="fxSD">—</b></div>
+    </div>
+    <div id="fxSignal"></div>
+  </div>
+  <p id="fxNote" role="status"></p>
+  <label class="fx-check"><input type="checkbox" id="fxReady">我已取下元件，按图接好四线夹，夹具不接外部电源或地。</label>
+  <div class="line fx-actions">
+    <button id="fxSave" disabled>导出本组 CSV</button>
+    <span id="fxPreset"></span>
+    <button class="primary" id="fxStart" disabled>开始测试</button>
+    <button class="stop" id="fxStop" hidden>停止测试</button>
+  </div>
+</dialog>
 <dialog id="confirmClear"><h2>清空本次测量记录？</h2><p>未导出的记录和波形将被移除。历史样品不受影响。</p><div class="pair"><button id="cancelClear">取消</button><button class="stop" id="doClear">清空记录</button></div></dialog>
 <dialog id="guide">
   <div class="line"><h2>接线与测量</h2><button id="closeGuide">关闭</button></div>
@@ -151,6 +194,7 @@
   <p>红夹接左边两个红座，黑夹接右边两个黑座。每只夹子的两片夹爪要同时接触同一根裸引脚。单独接线时按端子标记区分电流线与取样线。</p>
   <p><b>不要外接电源、地或带电电路。</b> 只接脱离电路、充分放电且无残压的无极性元件。测量停止并确认关断后再换件。本界面不向有极性电容提供直流偏置。</p>
   <p>初次尝试可用 1 kHz、100 mV、自动挡。关断采样保留 ADC 采集，输出开关始终关闭。连续测量逐次发送请求，停止后等当前帧结束。扫频使用预设频点。</p>
+  <p>测夹具时先取下元件，点「开路 / 短路」，按图接线。测试会使用右侧的频率和电平接通交流激励。每项单独确认并启动，结果仅供诊断，不会自动补偿。不要短接电容。</p>
   <p>屏幕下方六个功能键依次对应 F1 到 F6，仅切换显示。按 Esc 停止采集。在「记录」页选中一行，切换到「波形」或「参数」查看，也可直接导出 CSV。</p>
   <p>交流幅值为 RMS。主读数按相位初步分类，串并联等效参数由复阻抗换算。低信号、过载或关断时不计算阻抗。未做开短路补偿或精度校准，微小损耗和高频结果仅供参考。</p>
 </dialog>

@@ -51,7 +51,8 @@ final class Panel: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
             }
             let picker = NSSavePanel()
             picker.allowedContentTypes = [.commaSeparatedText]
-            let label = arg.hasPrefix("UTC_or_date,source,seq,actual_Hz,") ? "wave" : "readings"
+            let label = arg.hasPrefix("UTC_or_date,source,seq,fixture,") ? "fixture" :
+                arg.hasPrefix("UTC_or_date,source,seq,actual_Hz,") ? "wave" : "readings"
             picker.nameFieldStringValue = "PurrBridge-" + label + "-" + String(Int(Date().timeIntervalSince1970)) + ".csv"
             picker.beginSheetModal(for: window) { answer in
                 guard answer == .OK, let url = picker.url else { replyHandler(false, nil); return }

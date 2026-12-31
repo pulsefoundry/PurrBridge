@@ -71,7 +71,14 @@ final class DisplayCheck: NSObject, NSApplicationDelegate {
         try await js("""
             await until(()=>el('html').dataset.screen==='vfd');
             test(el('#single').disabled,'trigger');
+            press('#fixtures');
+            test(el('#fixtureDialog').open && el('#fxReady').disabled && el('#fxStart').disabled,'fixture without link');
+            test(el('#fxBar').hasAttribute('hidden'),'open diagram');
+            press('[data-fixture=short]');
+            test(!el('#fxBar').hasAttribute('hidden') && el('#fxStart').disabled,'short diagram');
+            press('#fxClose');
             press('[data-mode=history]');
+            test(el('#fixtures').hidden,'fixture during playback');
             test(reading()==='210.41 nF −89.38','archive');
             test(el('#number').getBoundingClientRect().height>75 && el('#angle').getBBox().width>200,'seven segments');
             test(el('#number').querySelectorAll('path:not(.unlit)').length===6,'decimal point');
@@ -109,6 +116,15 @@ final class DisplayCheck: NSObject, NSApplicationDelegate {
                 press('[data-chart='+p.dataset.chart+']');
                 test(document.documentElement.scrollWidth<=innerWidth&&document.documentElement.scrollHeight<=innerHeight,'overflow '+p.dataset.chart);
             }
+            press('[data-mode=live]');
+            press('#fixtures');
+            for(const p of document.querySelectorAll('[data-fixture]')){
+                p.click();
+                const panel=el('#fixtureDialog');
+                test(panel.scrollWidth<=panel.clientWidth && panel.scrollHeight<=panel.clientHeight,'fixture overflow');
+                test(el('#fxStart').disabled,'unexpected fixture enable');
+            }
+            press('#fxClose');
             return 'Window minimum OK';
             """)
         view.reload()

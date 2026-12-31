@@ -32,13 +32,16 @@ const path = require("node:path");
         if(a[0]!=="M")throw Error("Unexpected capture");
         await new Promise(r=>setTimeout(r,25));
         captures++;last=+a[1];
-        const hz=+a[2],mv=+a[3],gain=a[4]==="A"?1:+a[4];
+        const hz=+a[2],mv=+a[3],gain=a[4]==="A"?(["open","phase"].includes(t.signal)?3:1):+a[4];
         n=hz<1000?128:hz===1000?64:hz<=5000?128:hz<=10000?64:32;
         const ticks=Math.round(64e6/hz/n);
         if(t.broken)return "Z,bad*0000\n";
         const x=mv?100000:0;
-        return PB.packet(["Z",last,"M",hz,ticks,n,mv,gain,mv?0:12,x,0,-x/2,
-          0,1646000,1646000,1500000,1800000,1500000,1800000,n,ticks,"IDLE"].join(","));
+        const data=({open:[8,269000,0,0,-810],short:[4,36,0,-94400,0],
+          empty:[12,1700,0,25,0],clip:[2,14000,0,1550000,0],
+          lossy:[0,70000,-50000,-635000,0],phase:[0,-269000,0,1080,85000]})[t.signal];
+        return PB.packet(["Z",last,"M",hz,ticks,n,mv,gain,...(data??[mv?0:12,x,0,-x/2,0]),
+          1646000,1646000,1350000,1950000,1200000,2200000,n,ticks,"IDLE"].join(","));
       }}}};
     });
     await p.goto(pathToFileURL(path.resolve(__dirname,"../host/web/index.html")).href);
@@ -55,7 +58,12 @@ const path = require("node:path");
       await p.keyboard.press("F1");
     }
     assert.equal(await page(),"read");
+    await p.click("#fixtures");
+    assert.ok(await p.isDisabled("#fxStart"));
+    assert.ok(await p.isDisabled("#fxReady"));
+    await p.click("#fxClose");
     await p.click("[data-mode=history]");
+    assert.ok(await p.isHidden("#fixtures"));
     await checkKeys();
     assert.equal(await p.getAttribute("#number","data-value"),"210.41");
     assert.equal(await p.getAttribute("#angle","data-value"),"−89.38");
@@ -109,9 +117,80 @@ const path = require("node:path");
     assert.equal(await page(),"read");
     await p.click("#closeGuide");
     assert.deepEqual(await p.evaluate(()=>testState.packets),["ID?\n","S?\n"]);
+    const signal=name=>p.evaluate(v=>{testState.signal=v;},name);
+    const packets=()=>p.evaluate(()=>testState.packets);
+    const done=()=>p.waitForFunction(()=>document.querySelector("#fxStop").hidden,null,{timeout:8000});
+    async function fixture(which) {
+      await p.click("[data-fixture="+which+"]");
+      assert.ok(await p.isDisabled("#fxStart"));
+      await p.check("#fxReady");await p.click("#fxStart");
+    }
+    await p.click("#fixtures");
+    await p.click("[data-fixture=short]");
+    await p.check("#fxReady");
+    await p.click("[data-fixture=open]");
+    assert.ok(await p.isDisabled("#fxStart"));
+    assert.deepEqual(await packets(),["ID?\n","S?\n"]);
+    for(const kind of ["open","short"]) {
+      const start=(await packets()).length;
+      await signal(kind);
+      await fixture(kind);
+      assert.ok(await p.isDisabled("#fxClose"));
+      assert.ok(await p.isDisabled("[data-fixture=open]"));
+      await done();
+      assert.match(await p.textContent("#fxStatus"),/已完成.*24 \/ 24/);
+      assert.match(await p.textContent("#fxValue"),kind==="open"?/pF/:/mΩ/);
+      assert.match(await p.textContent("#fxSignal"),kind==="open"?/I_LOW × 24/:/V_LOW × 24/);
+      await p.setViewportSize({width:860,height:610});
+      assert.ok(await p.evaluate(()=>{
+        const dc=document.getElementById("fixtureDialog");
+        return dc.scrollWidth<=dc.clientWidth && dc.scrollHeight<=dc.clientHeight;
+      }));
+      assert.ok(await p.isDisabled("#fxStart"));
+      const sent=(await packets()).slice(start);
+      assert.equal(sent.length,24*3);
+      for(let i=0;i<sent.length;i+=3) {
+        assert.match(sent[i],kind==="open"?/^M,\d+,1000,100,A\*/:/^M,\d+,1000,100,0\*/);
+        assert.equal(sent[i].split(",")[1],sent[i+1].slice(2).split("*")[0]);
+        assert.match(sent[i+1],/^W,/);
+        assert.equal(sent[i+2],"S?\n");
+      }
+      await p.click("#fxSave");
+      const csv=await p.evaluate(()=>testState.csv.at(-1));
+      assert.equal(csv.trim().split("\n").length,25);
+      assert.ok(csv.includes(","+kind+",complete,"));
+      assert.ok(csv.includes(kind==="open"?"I_LOW":"V_LOW"));
+    }
+    await p.click("[data-fixture=open]");
+    assert.match(await p.textContent("#fxValue"),/pF/);
+    for(const test of ["empty","clip","short"]) {
+      const start=(await packets()).length;
+      await signal(test);
+      await fixture("open");await done();
+      assert.match(await p.textContent("#fxStatus"),/异常.*1 \/ 24/);
+      assert.equal(await p.textContent("#fxValue"),"—");
+      assert.equal((await packets()).length-start,3);
+    }
+    await signal("short");
+    for(const cancel of ["button","escape"]) {
+      await fixture("short");
+      await p.waitForFunction(()=>/采样中.*[1-9] \/ 24/.test(document.querySelector("#fxStatus").textContent));
+      if(cancel==="button") await p.click("#fxStop");else await p.keyboard.press("Escape");
+      await done();
+      assert.ok(await p.isVisible("#fixtureDialog"));
+      assert.match(await p.textContent("#fxStatus"),/已停止/);
+      const stop=(await packets()).length;
+      await p.waitForTimeout(120);
+      assert.equal((await packets()).length,stop);
+    }
+    await p.click("#fxClose");
+    assert.equal(await p.textContent("#count"),"0");
+    await p.setViewportSize({width:1220,height:810});
+    const nPackets=(await packets()).length;
+    await signal(null);
     await p.fill("#hz","20001");await p.click("#single");
     assert.ok(await p.isVisible("#notice"));
-    assert.equal(await p.evaluate(()=>testState.packets.length),2);
+    assert.equal((await packets()).length,nPackets);
     await p.click("#dismiss");
     await p.click('[data-hz="1000"]');
     async function shot(selector,count) {
@@ -122,6 +201,13 @@ const path = require("node:path");
     assert.equal(await p.locator("#reading").innerText(),"—");
     await shot("#single",2);
     assert.notEqual(await p.locator("#reading").innerText(),"—");
+    const previous=await p.textContent("#reading");
+    await p.click("#fixtures");
+    await signal("empty");await fixture("short");await done();await p.click("#fxClose");
+    assert.equal(await p.textContent("#reading"),previous);
+    assert.match(await p.textContent("#stateText"),/保留 #/);
+    assert.equal(await p.textContent("#count"),"2");
+    await signal(null);
     await p.selectOption("#model","p");await p.selectOption("#quantity","R");
     await shot("#sweep",11);
     assert.equal(await page(),"sweep");
@@ -137,7 +223,21 @@ const path = require("node:path");
     assert.equal(await p.locator("#count").innerText(),num);
     await p.click("#clear");await p.click("#doClear");
     assert.equal(await p.locator("#count").innerText(),"0");
+    await p.click("[data-chart=detail]");await p.selectOption("#quantity","C");
+    await signal("lossy");await shot("#single",1);
+    assert.match(await p.textContent("#detailNote"),/Cs .*Cp .*损耗大/);
+    assert.match(await p.textContent("#stateText"),/高损耗/);
+    await signal("phase");await shot("#single",2);
+    assert.match(await p.textContent("#detailNote"),/负实部/);
+    await p.click("[data-chart=log]");await p.click("#clear");await p.click("#doClear");
+    await signal(null);
     await p.evaluate(()=>{testState.broken=true;});
+    await p.click("#fixtures");await fixture("open");await done();
+    assert.match(await p.textContent("#fxNote"),/未确认关断/);
+    assert.ok(await p.isDisabled("#fxStart"));
+    await p.click("#fxClose");
+    assert.ok(await p.isDisabled("#single"));
+    await p.click("#connect");
     await p.click("#single");
     await p.waitForSelector("#notice");
     assert.ok(await p.locator("#single").isDisabled());
@@ -153,6 +253,6 @@ const path = require("node:path");
       }
     }
     assert.deepEqual(errors,[]);
-    console.log("Offline UI: F1–F6, both screens, replay, CSV exports, range, acquisition, stop, reset, bad CRC, 5 widths OK");
+    console.log("Offline UI: F1–F6, both screens, replay, OPEN/SHORT safety checks, CSV, range, stop, reset, bad CRC, 5 widths OK");
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

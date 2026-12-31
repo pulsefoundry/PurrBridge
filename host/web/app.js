@@ -73,9 +73,13 @@ function display() {
   $("state").className="state "+tone;
   let title=archive?"回放  "+m.seq+" / "+shots.length:run?(stopping?"等候关断":"采集中"):
     !info?(m?"断开 · 保留读数":disconnected?"已断开":"未连接"):
-    !m?"已连接 · 激励已关":(m!==items.at(-1)?"#"+m.seq+"  ":"")+
+    !m?"已连接 · 激励已关":(m!==items.at(-1)||m.seq!==seq?"保留 #"+m.seq+"  ":"")+
     (m.valid?"激励已关":state(m));
   if(on && m?.valid && !Number.isFinite(m[key])) title+=" · 模型不适用";
+  else if(!archive && info && !run && capacitiveLoss(m,tag)) {
+    title+=" · 高损耗，见 F5";
+    $("state").className="state warn";
+  }
   $("stateText").textContent=title;
   const setHz=$("hz").checkValidity()?$("hz").value+" Hz":"— Hz";
   const gain=$("gain").value==="A"?"AUTO":"G"+$("gain").value;
@@ -104,10 +108,19 @@ function display() {
     "R1B · v"+info.version+" · "+info.image+" · "+info.clock/1e6+" MHz · "+(run?"采集中":"IDLE"):"R1B  /  USB  /  PB2";
   draw({mode:chart,m,items:archive?shots:items,sweep:archive?[]:sweep,archive,connected:!!info,max:info?.max??20000});
 }
+// D >= 0.5 gives Cs / Cp >= 1.25. This is a display hint, not a pass/fail test.
+function capacitiveLoss(m,tag) {
+  return m?.valid && m.x<0 && m.d>=.5 && (tag==="C" || (tag==="Z" && m.phase<=-15));
+}
 function updateDetail(m,symbol,key,u) {
   const grid=$("detailGrid");
   grid.replaceChildren();
   $("detailNote").textContent="未补偿夹具与通道相位。小电抗或小电阻下，Q、D 仅供参考。";
+  if(m.valid && m.x<0 && (symbol.startsWith("C") || m.phase<=-15)) {
+    const values="Cs "+q(m.cs,"F",5)+"　Cp "+q(m.cp,"F",5)+"　";
+    $("detailNote").textContent=values+(m.r<0?"负实部可能来自相位误差，勿作 ESR。":
+      m.d>=.5?"损耗大，串并联读数差异明显。请核对频率与接触。":"未补偿夹具与通道相位。");
+  }
   const reactive=m.valid && Math.abs(m.phase)>1 && m.r>0;
   const ratio=x=>reactive&&Number.isFinite(x)?String(Number(x.toPrecision(4))):"—";
   const data=[
@@ -171,6 +184,8 @@ function table() {
 }
 function sync() {
   const locked=busy||!!run;
+  $("fixtures").hidden=archive;
+  $("fixtures").disabled=locked;
   $("liveSettings").hidden=$("connection").hidden=archive;
   $("archival").hidden=$("archives").hidden=!archive;
   $("actions").hidden=archive||!!run;
@@ -182,7 +197,7 @@ function sync() {
   $("connect").classList.toggle("primary",!info);
   $("refreshPorts").disabled=locked||!!info;
   $("port").disabled=locked||!!info;
-  $("safety").textContent=archive?"历史数据 · 仅末帧含波形":"仅测已放电的无极性无源器件";
+  $("safety").textContent=archive?"历史数据 · 仅末帧含波形":"无直流偏置 · 仅接已放电的无极性无源器件";
   $("hz").max=String(info?.max??20000);
   $("freqHint").textContent="100 Hz – "+(info?.max??20000)/1000+" kHz";
   $("sweep").querySelector("span").textContent=info?.max===1000?"五点扫频":"九点扫频";
@@ -347,20 +362,21 @@ function stop() {
   if(!run) return;
   stopping=true;$("stop").disabled=true;
   $("progress").textContent="等待当前帧结束，不再发起新采样。";display();
+  if(run==="fixture") fixturePanel.render();
 }
 async function save(wave=false) {
   const data=archive?shots:items;
   if(!data.length || run) return;
   const csv=wave?PB.traceCSV(archive?past:current):PB.csv(data);
-  try {
-    if(bridge) await native("save",csv);
-    else {
-      const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
-      const link=document.createElement("a");link.href=url;
-      link.download="PurrBridge-"+(wave?"wave-":"")+(archive?"archive-":"")+Date.now()+".csv";
-      link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-    }
-  }catch(e) { say(e.message||String(e)); }
+  try {await saveCSV(csv,(wave?"wave-":"")+(archive?"archive-":""));}
+  catch(e) {say(e.message||String(e));}
+}
+async function saveCSV(csv,prefix) {
+  if(bridge) return native("save",csv);
+  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");link.href=url;
+  link.download="PurrBridge-"+prefix+Date.now()+".csv";
+  link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 for(const f of presets) {
   const b=document.createElement("button"); b.dataset.hz=f;
@@ -414,4 +430,5 @@ document.addEventListener("keydown",e=>{
   }
 });
 window.addEventListener("pagehide",()=>{stop();if(info&&!run)closeLink();});
+const fixturePanel=createFixturePanel();
 findPorts();
