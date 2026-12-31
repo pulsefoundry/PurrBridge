@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <title>PurrBridge · R1B</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="bridge.js"></script>
+  <script defer src="archive.js"></script>
+  <script defer src="plots.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="cat" viewBox="0 0 60 48"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.65">
+  <path d="M7 4 18 10H42L53 4V31C53 42 41 45 30 45S7 42 7 31Z"/>
+  <path d="M18 31Q24 23 30 31T42 31M19 18v5m22-5v5M1 25l12 3M1 34l12-2m34-4 12-3m-12 7 12 2"/>
+ </g></symbol>
+ <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 8a9 9 0 1 0 .45 6M20 3v5h-5"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+ <symbol id="plug" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="repeat" viewBox="0 0 24 24"><path d="M4 11V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M20 13v2a4 4 0 0 1-4 4H4l3 3m-3-3 3-3"/></symbol>
+ <symbol id="plotIcon" viewBox="0 0 24 24"><path d="M3 3v18h18M6 16l5-6 4 2 6-8"/></symbol>
+ <symbol id="save" viewBox="0 0 24 24"><path d="M5 16v4h14v-4M12 3v12m-5-5 5 5 5-5"/></symbol>
+ <symbol id="trash" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></symbol>
+ <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></symbol>
+ <symbol id="history" viewBox="0 0 24 24"><path d="M3 6v5h5M4 10a8.5 8.5 0 1 1 1 7m7-10v5l3 2"/></symbol>
+ <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+</svg>
+<header><div class="top">
+  <h1><svg class="logo" viewBox="0 0 60 48"><use href="#cat"/></svg>PurrBridge <span class="rev">R1B</span></h1>
+  <nav class="seg" id="mode" aria-label="数据来源">
+    <button data-mode="live" class="active"><svg><use href="#pulse"/></svg>实时测量</button>
+    <button data-mode="history"><svg><use href="#history"/></svg>实测回放</button>
+  </nav>
+  <div class="connection" id="connection">
+    <select id="port" aria-label="选择串口"><option value="">正在查找串口</option></select>
+    <button id="refreshPorts" title="重新查找串口" aria-label="刷新串口" class="icon"><svg><use href="#refresh"/></svg></button>
+    <button id="connect" class="primary"><svg><use href="#plug"/></svg><span>连接电桥</span></button>
+  </div>
+  <div id="archival" hidden><span class="dot"></span>本地回放 · 2026.12.25</div>
+  <button class="icon" id="help" title="接线与使用说明" aria-label="帮助"><svg><use href="#info"/></svg></button>
+</div></header>
+<main>
+  <div class="notice" id="notice" role="alert" hidden><span></span><button id="dismiss" class="icon" aria-label="关闭提示"><svg><use href="#close"/></svg></button></div>
+  <div class="workspace">
+    <section id="meter" class="panel meter">
+      <div class="line">
+        <div class="state" id="state"><span class="dot"></span><span id="stateText">未连接</span></div>
+        <div id="sampleTag" class="mono">— Hz &nbsp; / &nbsp; — mV &nbsp; / &nbsp; G—</div>
+      </div>
+      <div class="display">
+        <div class="major">
+          <div class="label" id="readingLabel">阻抗模值 · |Z|</div>
+          <div class="figure"><strong id="reading">—</strong><span id="unit">Ω</span></div>
+        </div>
+        <div class="minor">
+          <div class="label">相位角 · θ</div>
+          <div class="figure"><strong id="phase">—</strong><span>°</span></div>
+        </div>
+      </div>
+      <div id="metrics" class="metrics"></div>
+    </section>
+    <aside class="panel controls" id="controls">
+      <div class="line"><h2 id="controlTitle">测量设置</h2><span class="hint" id="badge">四线 · 4W</span></div>
+      <div class="form" id="liveSettings">
+        <label for="hz">测试频率 <span id="freqHint" class="hint">100 Hz – 20 kHz</span></label>
+        <div class="field"><input type="number" id="hz" value="1000" min="100" max="20000" step="1" required><span>Hz</span></div>
+        <div id="freqPresets" class="frequency" aria-label="频率预设"></div>
+        <div class="pair">
+          <div><label for="level">激励设定</label><select id="level"><option value="100">100 mV</option><option value="150">150 mV</option><option value="200">200 mV</option><option value="250">250 mV</option><option value="300">300 mV</option></select></div>
+          <div><label for="gain">跨阻挡位</label><select id="gain"><option value="A">自动</option><option value="0">G0 · 104 Ω</option><option value="1">G1 · 994 Ω</option><option value="2">G2 · 9.1 kΩ</option><option value="3">G3 · 100 kΩ</option></select></div>
+        </div>
+      </div>
+      <div class="archive-panel" id="archives" hidden>
+        <label for="sample">实物样品</label><select id="sample"></select>
+        <div class="preview" id="preview"><div><b id="sampleName"></b><span>2026.12.25 · SWD</span></div><div id="sampleDetail"></div></div>
+        <p>每批 12 帧，默认显示最后一帧。可点击记录切换读数，仅第 12 帧保存了波形。</p>
+        <div id="statistics"></div>
+      </div>
+      <div class="pair">
+        <div><label for="quantity">主读数</label><select id="quantity"><option value="auto">自动识别</option><option value="Z">阻抗 |Z|</option><option value="R">电阻 R</option><option value="C">电容 C</option><option value="L">电感 L</option></select></div>
+        <div><label for="model">等效模型</label><select id="model"><option value="s">串联 · S</option><option value="p">并联 · P</option></select></div>
+      </div>
+      <div id="actions">
+        <button class="primary action" id="single" disabled><svg><use href="#play"/></svg>单次测量</button>
+        <div class="pair">
+          <button id="continuous" disabled><svg><use href="#repeat"/></svg>连续测量</button>
+          <button id="sweep" disabled><svg><use href="#plotIcon"/></svg><span>九点扫频</span></button>
+        </div>
+        <button id="baseline" class="baseline" disabled>关断采样 · 0 mV</button>
+      </div>
+      <div id="running" hidden><p id="progress" aria-live="polite"></p><button class="stop" id="stop">停止采集</button></div>
+      <div class="hintBox" id="safety">只接独立、已放电的无极性无源器件。激励为信号源设定值，端电压见左侧。</div>
+    </aside>
+    <section class="panel scope">
+      <div class="line chart-top">
+        <nav class="tabs" id="charts" aria-label="曲线">
+          <button class="active" data-chart="wave">采样波形</button><button data-chart="trend">读数趋势</button><button data-chart="sweep">扫频响应</button>
+        </nav>
+        <div id="legend"></div>
+      </div>
+      <div class="plot" id="plot">
+        <canvas id="chart" aria-label="示波与扫频图"></canvas>
+        <div id="cursor" hidden></div>
+        <div class="empty" id="blank"><strong id="blankTitle">等待采样</strong><span id="blankText">选择串口并连接电桥</span>
+          <button id="tryArchive">查看实测样品<svg><use href="#arrow"/></svg></button>
+        </div>
+      </div>
+      <div class="scope-foot"><span id="chartNote">ADC1 / ADC2 · 同步采样</span><span id="chartRight">未校准</span></div>
+    </section>
+  </div>
+  <details id="details" class="panel detail"><summary>选中帧详情</summary><div id="detailGrid"></div><p>Q、D 由串联等效阻抗换算。相位接近零、实部接近零或为负时，损耗参数容易失真。未补偿夹具和通道相位。</p></details>
+  <section class="panel log">
+    <div class="line log-top">
+      <h2>测量记录 <span id="count">0</span></h2>
+      <span id="recordNote" class="hint"></span>
+      <button id="clear" class="text" disabled><svg><use href="#trash"/></svg>清空</button>
+      <button id="exportWave" class="text" title="导出选中帧的单周期 ADC 原码" disabled>波形 CSV</button>
+      <button id="export" class="text" disabled><svg><use href="#save"/></svg>读数 CSV</button>
+    </div>
+    <div class="table-wrap">
+      <table><thead><tr><th>序号</th><th>实际频率</th><th>激励</th><th>挡位</th><th>|Z|</th><th>相位角</th><th>Rs</th><th>Xs</th><th>状态</th></tr></thead>
+      <tbody id="rows"></tbody></table>
+      <div id="emptyTable">采样完成后，记录会显示在这里。</div>
+    </div>
+  </section>
+  <footer><span id="firmware">PurrBridge R1B · PB2</span><span id="limits">标称反馈网络 · 未校准 · 1 kHz 以上为实验频段</span></footer>
+</main>
+<dialog id="confirmClear"><h2>清空本次测量记录？</h2><p>未导出的记录和波形将被移除。历史样品不受影响。</p><div class="pair"><button id="cancelClear">取消</button><button class="stop" id="doClear">清空记录</button></div></dialog>
+<dialog id="guide">
+  <div class="line"><h2>接线与测量</h2><button class="icon" id="closeGuide" aria-label="关闭"><svg><use href="#close"/></svg></button></div>
+  <div class="jack-block"><div><i></i>HCUR</div><div><i></i>HPOT</div><div><i></i>LPOT</div><div><i></i>LCUR</div></div>
+  <p>断电设置 J10 为 USB 档，J9、J11、J12 断开。用 USB-C 数据线连接 Mac，选择电桥串口。连接时只查询设备身份及关断状态。</p>
+  <p>红夹接左边两个红座，黑夹接右边两个黑座。每只夹子的两片夹爪要同时接触同一根裸引脚。单独接线时按端子标记区分电流线与取样线。</p>
+  <p><b>不要外接电源、地或带电电路。</b> 只接脱离电路、充分放电且无残压的无极性元件。测量停止并确认关断后再换件。本界面不向有极性电容提供直流偏置。</p>
+  <p>初次尝试可用 1 kHz、100 mV、自动挡。关断采样保留 ADC 采集，输出开关始终关闭。连续测量逐次发送请求，停止后等当前帧结束。扫频使用预设频点。</p>
+  <p>交流幅值为 RMS。主读数按相位初步分类，串并联等效参数由复阻抗换算。低信号、过载或关断时不计算阻抗。未做开短路补偿或精度校准，微小损耗和高频结果仅供参考。</p>
+</dialog>
+</body>
+</html>

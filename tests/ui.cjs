@@ -1,0 +1,106 @@
+// Offline UI exercise for Chromium. The emulated transport handles all requests.
+const {chromium} = require("playwright-core");
+const assert = require("node:assert/strict");
+const {pathToFileURL} = require("node:url");
+const path = require("node:path");
+(async () => {
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
+  try {
+    const p=await browser.newPage({viewport:{width:1220,height:810}});
+    p.setDefaultTimeout(4000);
+    const errors=[];
+    p.on("pageerror",e=>errors.push(e.message));
+    p.on("console",m=>{if(m.type()==="error")errors.push(m.text());});
+    await p.addInitScript(()=>{
+      let captures=0, last=0,n=64;
+      window.testState={packets:[],csv:[],broken:false};
+      const t=window.testState;
+      window.webkit={messageHandlers:{bridge:{postMessage:async({op,arg})=>{
+        if(op==="ports")return ["/dev/cu.usbserial-FAKE"];
+        if(op==="close"||op==="connect")return true;
+        if(op==="save"){t.csv.push(arg);return true;}
+        if(op!=="exchange")throw Error("Unexpected action");
+        t.packets.push(arg);
+        if(arg==="ID?\n")return PB.packet("PB2,R1B,2.0.0,64000000,20000,300,READY,FLASH");
+        if(arg==="S?\n")return PB.packet(["S","IDLE",captures,0,last].join(","));
+        const a=PB.decode(arg);
+        if(a[0]==="W") {
+          const wave=Array.from({length:n},(_,i)=>[2048+Math.round(120*Math.cos(i*2*Math.PI/n)),
+            2048-Math.round(60*Math.cos(i*2*Math.PI/n))]);
+          return PB.packet(["W",last,n,...wave.flat()].join(","));
+        }
+        if(a[0]!=="M")throw Error("Unexpected capture");
+        await new Promise(r=>setTimeout(r,25));
+        captures++;last=+a[1];
+        const hz=+a[2],mv=+a[3],gain=a[4]==="A"?1:+a[4];
+        n=hz<1000?128:hz===1000?64:hz<=5000?128:hz<=10000?64:32;
+        const ticks=Math.round(64e6/hz/n);
+        if(t.broken)return "Z,bad*0000\n";
+        const x=mv?100000:0;
+        return PB.packet(["Z",last,"M",hz,ticks,n,mv,gain,mv?0:12,x,0,-x/2,
+          0,1646000,1646000,1500000,1800000,1500000,1800000,n,ticks,"IDLE"].join(","));
+      }}}};
+    });
+    await p.goto(pathToFileURL(path.resolve(__dirname,"../host/web/index.html")).href);
+    await p.waitForFunction(()=>document.getElementById("connect").disabled===false);
+    assert.equal(await p.evaluate(()=>new Set([...document.querySelectorAll("[id]")].map(e=>e.id)).size===document.querySelectorAll("[id]").length),true);
+    await p.click("[data-mode=history]");
+    for(let i=0;i<8;i++) {
+      await p.selectOption("#sample",String(i));
+      assert.equal(await p.locator("#rows tr").count(),12);
+      assert.equal(await p.locator("#blank").isHidden(),true);
+      assert.ok(await p.evaluate(()=>document.querySelector("canvas").toDataURL().length>5000));
+      await p.click("#exportWave");
+      await p.click("#export");
+      await p.locator("#rows tr").nth(1).click();
+      assert.ok(await p.locator("#exportWave").isDisabled());
+      assert.ok(await p.locator("#blank").isVisible());
+    }
+    assert.equal(await p.evaluate(()=>testState.packets.length),0);
+    assert.deepEqual(await p.evaluate(()=>testState.csv.map(s=>s.trim().split("\n").length)),
+      Array.from({length:8},(_,i)=>[i===7?129:65,13]).flat());
+    await p.click('[data-chart="trend"]');
+    assert.ok(await p.locator("#blank").isHidden());
+    await p.click('[data-mode="live"]');
+    await p.click("#connect");
+    assert.deepEqual(await p.evaluate(()=>testState.packets),["ID?\n","S?\n"]);
+    await p.fill("#hz","20001");await p.click("#single");
+    assert.ok(await p.isVisible("#notice"));
+    assert.equal(await p.evaluate(()=>testState.packets.length),2);
+    await p.click("#dismiss");
+    await p.click('[data-hz="1000"]');
+    async function shot(selector,count) {
+      await p.click(selector);
+      await p.waitForFunction(s=>document.querySelector("#count").innerText===s && document.querySelector("#running").hidden,String(count));
+    }
+    await shot("#baseline",1);
+    assert.equal(await p.locator("#reading").innerText(),"—");
+    await shot("#single",2);
+    assert.notEqual(await p.locator("#reading").innerText(),"—");
+    await p.selectOption("#model","p");await p.selectOption("#quantity","R");
+    await shot("#sweep",11);
+    assert.ok(await p.locator("#blank").isHidden());
+    await p.click("#continuous");
+    await p.waitForFunction(()=>Number(document.querySelector("#count").innerText)>=13);
+    await p.click("#stop");await p.waitForSelector("#running",{state:"hidden"});
+    const num=await p.locator("#count").innerText();
+    await p.waitForTimeout(480);
+    assert.equal(await p.locator("#count").innerText(),num);
+    await p.click("#clear");await p.click("#cancelClear");
+    assert.equal(await p.locator("#count").innerText(),num);
+    await p.click("#clear");await p.click("#doClear");
+    assert.equal(await p.locator("#count").innerText(),"0");
+    await p.evaluate(()=>{testState.broken=true;});
+    await p.click("#single");
+    await p.waitForSelector("#notice");
+    assert.ok(await p.locator("#single").isDisabled());
+    assert.equal(await p.locator("#count").innerText(),"0");
+    await p.click('[data-mode="history"]');
+    for(const width of [1250,1000,860,705,390]){
+      await p.setViewportSize({width,height:710});
+      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth), "overflow at "+width);
+    }
+    assert.deepEqual(errors,[]);
+    console.log("Offline UI: read-only replay, both CSV exports, range validation, acquisition, stop, reset, bad CRC, 5 widths OK");
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -18,3 +18,5 @@ firmware/probe/sense
 firmware/probe/usbinfo
 .env
 .venv/
+
+host/mac/build/
