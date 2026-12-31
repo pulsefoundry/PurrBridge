@@ -2,9 +2,19 @@
 function createPlot() {
   const $ = id => document.getElementById(id);
   const canvas = $("chart"), plot = $("plot"), cursor = $("cursor"), ctx = canvas.getContext("2d");
-  const left = "#057e6b", right = "#c36b24", grey = "#728681", grid = "#e3ebe7";
+  const style=getComputedStyle($("meter"));
+  const color=token=>style.getPropertyValue("--"+token).trim();
+  let left,right,grey,grid,origin;
+  function palette() {
+    left=color("trace"); right=color("trace2"); grey=color("dim");
+    grid=color("grid"); origin=color("axis");
+  }
   let points = [], overlay = [], config, bounds;
   const num = v => Number(v.toPrecision(4)).toString();
+  const magLabel = z => {
+    const [scale,unit]=z>=1e6?[1e6,"M"]:z>=1e4?[1000,"k"]:z<.1?[.001,"m"]:[1,""];
+    return String(Number((z/scale).toPrecision(5)))+unit;
+  };
   const amplitude = data => {
     const a = Math.max(.5, ...data.map(Math.abs)), p = 10**Math.floor(Math.log10(a));
     return [1,1.25,1.5,2,2.5,3,4,5,6,8,10,12].find(x => x*p > a*1.03)*p;
@@ -32,24 +42,25 @@ function createPlot() {
     const {x0,x1,y0,y1}=bounds;
     for(let i=0;i<=16;i++) {
       const x=x0+(x1-x0)*i/16;
-      path([[x,y0],[x,y1]],"#edf2ef");
+      path([[x,y0],[x,y1]],color("grid-empty"));
     }
     for(let i=0;i<=6;i++) {
       const y=y0+(y1-y0)*i/6;
-      path([[x0,y],[x1,y]],"#edf2ef");
+      path([[x0,y],[x1,y]],color("grid-empty"));
     }
   }
   function draw() {
-    if(!config) return;
+    if(!config || $("scope").hidden) return;
+    palette();
     const {mode,m,items,sweep,connected,archive}=config;
     const w=plot.clientWidth, h=plot.clientHeight;
     if(!w||!h) return;
     const scale=window.devicePixelRatio || 1;
     canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
-    ctx.setTransform(scale,0,0,scale,0,0);ctx.font="10.5px Menlo, monospace";
+    ctx.setTransform(scale,0,0,scale,0,0);ctx.font="11.5px Menlo, monospace";
     ctx.lineCap="round";ctx.lineJoin="round";
     const wave=mode==="wave", freq=mode==="sweep";
-    const x0=w>480?55:42, x1=w-x0, y0=12, y1=h-23, ww=x1-x0, hh=y1-y0;
+    const x0=wave?(w>480?51:42):(w>480?63:54), x1=w-(wave?x0:43), y0=12, y1=h-23, ww=x1-x0, hh=y1-y0;
     bounds={x0,x1,y0,y1};overlay=[];points=[];cursor.hidden=true;
     $("blank").hidden=true;
     $("legend").innerHTML=wave?"<span>电压通道</span><span>跨阻通道</span>":"<span>|Z|</span><span>相位</span>";
@@ -66,7 +77,7 @@ function createPlot() {
       const duration=1e6/m.hz;
       for(let k=0;k<=count;k++) {
         const y=y0+hh*k/count, t=1-2*k/count;
-        path([[x0,y],[x1,y]],k===2?"#c3d4cd":grid);
+        path([[x0,y],[x1,y]],k===2?origin:grid);
         text(num(t*av),x0-7,y,"right",left);text(num(t*ai),x1+7,y,"left",right);
       }
       for(let k=0;k<=8;k++) {
@@ -94,9 +105,9 @@ function createPlot() {
       const phaseMax=ok.some(a=>Math.abs(a.phase)>100)?180:100;
       for(let k=0;k<=count;k++) {
         const y=y0+hh*k/count,t=1-k/count;
-        path([[x0,y],[x1,y]],k===2?"#c3d4cd":grid);
+        path([[x0,y],[x1,y]],k===2?origin:grid);
         const z=10**(logMin+t*(logMax-logMin));
-        text(z>9999?num(z/1e3)+"k":num(z),x0-7,y,"right",left);
+        text(magLabel(z),x0-7,y,"right",left);
         text(num((t*2-1)*phaseMax),x1+7,y,"left",right);
       }
       const ft=w>525?[100,200,500,1000,2000,5000,10000,20000]:[100,500,2000,10000,20000];
@@ -112,7 +123,9 @@ function createPlot() {
     }
     for (let i=1;i<=2;i++) {
       const col=i===1?left:right;
-      path(points.map(p=>p?[p[0],p[i]]:null),col,2);
+      if(i===2) ctx.setLineDash([6,4]);
+      path(points.map(p=>p?[p[0],p[i]]:null),col,1.8);
+      ctx.setLineDash([]);
       if(!wave && points.length<=32) {
         ctx.fillStyle=col;
         for (const p of points) if (p) {
@@ -133,5 +146,6 @@ function createPlot() {
   });
   canvas.addEventListener("mouseleave",()=>{cursor.hidden=true;});
   new ResizeObserver(draw).observe(plot);
+  new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-screen"]});
   return data=>{config=data;draw();};
 }

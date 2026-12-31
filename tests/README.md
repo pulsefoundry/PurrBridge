@@ -10,7 +10,18 @@ python3 measurements/replay.py
 - firmware.c 编译实际时序计算、解调、换挡和 PB2 协议代码，模拟采集回调，检查全部整数频点、波形码域、时序、异常包、故障锁定和换挡。无法替代实板模拟前端验证。
 - replay_adc.py 把 159 对末帧文件送入 demod.c 和固件的原版 C 解调函数，比较两路相量、直流、极值及状态位。
 - host.py 检查历史记录、回放文件可复现性、12 月 31 日的 67 帧、关断状态及错误处理。host.cjs 独立比较 JavaScript 与存档参考值，检查选择帧、序号、时钟一致性、串并联换算与 CSV 生成。
-- ui.cjs 通过 Playwright 使用本地模拟串口，完成交互、停止与导出检查。可选安装 playwright-core 并将 CHROMIUM 环境变量指向本机 Chromium 可执行文件后运行 tests/check.sh。测试使用的合成信号不进入应用或实测存档。
+- ui.cjs 通过 Playwright 使用本地模拟串口，检查 F1 到 F6 翻页、两种屏幕、历史帧选择、采集、停止、导出及五种窗口宽度。测试还会核对翻页不发送测量命令。可选安装 playwright-core 并将 CHROMIUM 环境变量指向本机 Chromium 可执行文件后运行 tests/check.sh。测试使用的合成信号不进入应用或实测存档。
 - SerialCheck.swift 是独立的 Mac 实板关断测试，未包含在上述脚本中。仅在空端子、唯一的 CH340 确认为本板，且应用已释放串口时使用。需显式传入 --empty-baseline。仅检查身份、关断及一周期波形。
 
 完整离线复算包含 159 个独立批次、1,662 帧。部分早期报告复用了同一批开路数据，逐文件比对计数包含这些重复行。
+
+## Mac 菜单与显示检查
+
+在 Mac 的图形登录会话里运行以下命令。测试在独立的偏好设置中切换两种屏幕，核对归档读数、窗口最小尺寸和重新载入后的选择。测试窗口没有注册串口消息处理器。
+
+~~~sh
+tempdir="$(mktemp -d)"
+host/mac/build.sh "$tempdir"
+swiftc -parse-as-library -swift-version 5 -O host/mac/Link.swift host/mac/Panel.swift host/mac/DisplayMenu.swift tests/DisplayCheck.swift -o "$tempdir/DisplayCheck"
+"$tempdir/DisplayCheck" "$tempdir/PurrBridge.app/Contents/Resources/web/index.html"
+~~~

@@ -10,7 +10,7 @@ const limit = 5000;
 const names = {Z:"阻抗模值",R:"等效电阻",C:"等效电容",L:"等效电感"};
 const unit = {Z:"Ω",R:"Ω",C:"F",L:"H"};
 let info=null, status=null, seq=0, busy=false, run="", stopping=false, archive=false,
-    current=null, past=null, items=[], shots=[], sweep=[], chart="wave", disconnected=false;
+    current=null, past=null, items=[], shots=[], sweep=[], chart="read", disconnected=false;
 let serialPort=null, reader=null, writer=null;
 function say(s) {
   $("notice").hidden=!s;
@@ -24,12 +24,14 @@ function active(parent,prop,selected) {
     b.setAttribute("aria-pressed",String(on));
   }
 }
-function human(x, u, digits=5) {
+function human(x, u, digits=5, fixedWidth=false) {
   if(!Number.isFinite(x)) return ["—",u];
   const prefixes={"-12":"p","-9":"n","-6":"µ","-3":"m","0":"","3":"k","6":"M","9":"G"};
   const exp=x===0?0:Math.max(-12,Math.min(9,Math.floor(Math.log10(Math.abs(x))/3)*3));
-  const number=Number((x/10**exp).toPrecision(digits));
-  return [number.toString().replace("-","−"),prefixes[String(exp)]+u];
+  const number=(x/10**exp).toPrecision(digits);
+  // Keep trailing zeros on the main display so its decimal point stays put.
+  const text=fixedWidth?number:String(Number(number));
+  return [text.replace("-","−"),prefixes[String(exp)]+u];
 }
 function q(x,u,d=4) { return Number.isFinite(x)?human(x,u,d).join(" "):"—"; }
 function freq(f) {return Number(f.toFixed(3)).toString()+" Hz";}
@@ -57,21 +59,28 @@ function display() {
   const m=archive?past:current;
   const {tag,key,symbol}=field(m);
   const on=!!(archive||info);
-  const label=names[tag]+" · "+symbol;
-  $("readingLabel").textContent=label;
-  const [value,units]=human(m?.[key],unit[tag]);
-  $("reading").textContent=value;
+  $("meter").dataset.page=chart;
+  $("scope").hidden=!["wave","trend","sweep"].includes(chart);
+  $("log").hidden=chart!=="log";
+  $("details").hidden=chart!=="detail";
+  $("primaryTag").textContent=symbol;
+  $("readingLabel").textContent=names[tag];
+  const [value,units]=human(m?.[key],unit[tag],5,true);
+  drawDigits($("reading"),$("number"),value);
   $("unit").textContent=units;
-  $("phase").textContent=theta(m);
-  const tone=archive?"warn":!info?"":m?.mv && !m?.valid?"warn":"live";
+  drawDigits($("phase"),$("angle"),theta(m));
+  const tone=archive?"recall":!info?"":m?.mv && !m?.valid?"warn":"live";
   $("state").className="state "+tone;
-  let title=archive?"实测回放 · 第 "+m.seq+" 帧":run?(stopping?"正在等待关断":"采集中"):
-    !info?(m?"已断开 · 保留读数":disconnected?"已断开":"未连接"):
-    !m?"已连接 · 激励已关":(m!==items.at(-1)?"查看记录 #"+m.seq+" · ":"")+
-    (m.valid?"有效 · 激励已关":state(m));
+  let title=archive?"回放  "+m.seq+" / "+shots.length:run?(stopping?"等候关断":"采集中"):
+    !info?(m?"断开 · 保留读数":disconnected?"已断开":"未连接"):
+    !m?"已连接 · 激励已关":(m!==items.at(-1)?"#"+m.seq+"  ":"")+
+    (m.valid?"激励已关":state(m));
   if(on && m?.valid && !Number.isFinite(m[key])) title+=" · 模型不适用";
   $("stateText").textContent=title;
-  $("sampleTag").textContent=m?freq(m.hz)+"  /  "+m.mv+" mV  /  G"+m.gain:"— Hz  /  — mV  /  G—";
+  const setHz=$("hz").checkValidity()?$("hz").value+" Hz":"— Hz";
+  const gain=$("gain").value==="A"?"AUTO":"G"+$("gain").value;
+  $("sampleTag").textContent=m?freq(m.hz)+"   "+m.mv+" mV   G"+m.gain:
+    "预置   "+setHz+"   "+$("level").value+" mV   "+gain;
   const metrics=$("metrics");
   const p=$("model").value==="p";
   const cards=[
@@ -86,20 +95,25 @@ function display() {
     t.textContent=a;v.textContent=b;div.append(t,v);metrics.append(div);
   }
   $("exportWave").disabled=!m?.wave||!!run;
-  $("details").hidden=!m;
-  if (m) updateDetail(m,symbol,key,unit[tag]);
-  $("firmware").textContent=archive?"历史采集 · 8 MHz · SWD · 2026.12.25":info?
-    "R1B · v"+info.version+" · "+info.image+" · "+info.clock/1e6+" MHz · "+(run?"采集中":"IDLE"):"PurrBridge R1B · PB2";
+  if(m) updateDetail(m,symbol,key,unit[tag]);
+  else {
+    $("detailGrid").replaceChildren();
+    $("detailNote").textContent="暂无测量参数";
+  }
+  $("firmware").textContent=archive?"SWD  /  8 MHz  /  离线回放":info?
+    "R1B · v"+info.version+" · "+info.image+" · "+info.clock/1e6+" MHz · "+(run?"采集中":"IDLE"):"R1B  /  USB  /  PB2";
   draw({mode:chart,m,items:archive?shots:items,sweep:archive?[]:sweep,archive,connected:!!info,max:info?.max??20000});
 }
 function updateDetail(m,symbol,key,u) {
   const grid=$("detailGrid");
   grid.replaceChildren();
+  $("detailNote").textContent="未补偿夹具与通道相位。小电抗或小电阻下，Q、D 仅供参考。";
   const reactive=m.valid && Math.abs(m.phase)>1 && m.r>0;
+  const ratio=x=>reactive&&Number.isFinite(x)?String(Number(x.toPrecision(4))):"—";
   const data=[
     ["序号","#"+m.seq],["通道状态",m.quality],
     ["模值 |Z|",q(m.z,"Ω",6)],["频率",freq(m.hz)],
-    ["品质因数 Q",reactive?q(m.q,"").trim():"—"],["损耗因数 D",reactive?q(m.d,"").trim():"—"],
+    ["品质因数 Q",ratio(m.q)],["损耗因数 D",ratio(m.d)],
     ["电压通道直流",q(m.vdc/1e6,"V",5)],["跨阻通道直流",q(m.idc/1e6,"V",5)],
     ["端电压基波估计",q(m.v/1e3,"V")],["电流基波估计",q(m.i/1e6,"A")],
     ["ADC 采样率",q(m.n*m.hz,"Hz",5)],["每周期采样",m.n+" 对"]
@@ -109,20 +123,25 @@ function updateDetail(m,symbol,key,u) {
     e.textContent=title;b.textContent=value;e.append(b);grid.append(e);
   }
   if(archive) {
+    $("prevFrame").disabled=m.seq===1;
+    $("nextFrame").disabled=m.seq===shots.length;
+    $("frameNum").textContent=m.seq+" / "+shots.length;
     const xs=shots.map(a=>a[key]).filter(Number.isFinite);
-    if(xs.length!==shots.length) {
-      $("statistics").textContent="本组不适合此等效模型。";
-      return;
+    const complete=xs.length===shots.length;
+    const mean=complete?xs.reduce((a,b)=>a+b,0)/xs.length:NaN;
+    const sd=complete?Math.sqrt(xs.reduce((s,y)=>s+(y-mean)**2,0)/(xs.length-1)):NaN;
+    const stats=$("statistics");
+    stats.replaceChildren();
+    for (const [title,val] of [[symbol+" 均值",q(mean,u,5)],["标准差",q(sd,u,3)]]) {
+      const name=document.createElement("dt"),value=document.createElement("dd");
+      name.textContent=title;value.textContent=val;stats.append(name,value);
     }
-    const mean=xs.reduce((a,b)=>a+b,0)/xs.length;
-    const sd=Math.sqrt(xs.reduce((s,y)=>s+(y-mean)**2,0)/(xs.length-1));
-    $("statistics").textContent=symbol+" 均值 "+q(mean,u,5)+" · 标准差 "+q(sd,u,3);
   }
 }
 function table() {
   const data=archive?shots:items;
   $("count").textContent=data.length;
-  $("recordNote").textContent=archive?"2026.12.25 · "+historyItems[Number($("sample").value)].title:
+  $("recordNote").textContent=archive?"仅末帧含波形":
     data.length>100?"显示最近 100 条 · 导出全部":"";
   $("export").disabled=!data.length || !!run;
   $("clear").disabled=archive||!items.length||!!run;
@@ -143,7 +162,7 @@ function table() {
       if (run) return;
       if (archive) past=m; else current=m;
       for (const r of $("rows").children) r.classList.toggle("selected",r===tr);
-      if(chart==="sweep" && !sweep.includes(m)) selectChart("wave");else display();
+      display();
     };
     tr.onkeydown=e=>{if(e.key==="Enter")tr.click();};
     rows.append(tr);
@@ -156,16 +175,14 @@ function sync() {
   $("archival").hidden=$("archives").hidden=!archive;
   $("actions").hidden=archive||!!run;
   $("running").hidden=!run;
+  $("frameControl").hidden=!archive;
   $("stop").disabled=stopping;
   $("connect").querySelector("span").textContent=info?"断开连接":"连接电桥";
   $("connect").disabled=locked||(!info&&!$("port").value);
   $("connect").classList.toggle("primary",!info);
   $("refreshPorts").disabled=locked||!!info;
   $("port").disabled=locked||!!info;
-  $("controlTitle").textContent=archive?"实测档案":"测量设置";
-  $("badge").textContent=archive?"离线 · 12 帧":"四线 · 4W";
-  $("safety").textContent=archive?"正在浏览保存的实测数据。回放期间不会向电桥发送测量指令。":
-    "只接独立、已放电的无极性无源器件。激励为信号源设定值，端电压见主面板。";
+  $("safety").textContent=archive?"历史数据 · 仅末帧含波形":"仅测已放电的无极性无源器件";
   $("hz").max=String(info?.max??20000);
   $("freqHint").textContent="100 Hz – "+(info?.max??20000)/1000+" kHz";
   $("sweep").querySelector("span").textContent=info?.max===1000?"五点扫频":"九点扫频";
@@ -185,15 +202,31 @@ function selectChart(mode) {
 function selectArchive() {
   const it=historyItems[Number($("sample").value)];
   shots=PB.replay(it);past=shots.at(-1);
-  $("sampleName").textContent=it.title;
-  $("sampleDetail").textContent=freq(it.hz)+" · "+it.mv+" mV · G"+it.gain+" · "+(it.bias?"正偏置":"交流");
-  chart="wave";
+  const index=Number($("sample").value);
+  $("sampleIndex").textContent=(index+1)+" / "+historyItems.length;
+  $("sampleDetail").textContent=it.bias?"正偏置":"交流";
+  $("prevSample").disabled=index===0;
+  $("nextSample").disabled=index===historyItems.length-1;
   sync();
 }
+function recallSample(step) {
+  if(!archive) return;
+  const next=Number($("sample").value)+step;
+  if(next<0||next>=historyItems.length) return;
+  $("sample").value=String(next);
+  selectArchive();
+}
+function recallFrame(seq,showWave=false) {
+  if(!archive || !shots[seq-1]) return;
+  past=shots[seq-1];
+  if(showWave) selectChart("wave"); else display();
+  table();
+}
 function changeMode(b) {
-  if(busy||run) return;
+  if(busy||run||b===archive) return;
   archive=b;
-  chart="wave";say("");
+  if(chart==="sweep") chart="read";
+  say("");
   if(b) selectArchive();else sync();
 }
 async function findPorts() {
@@ -207,7 +240,7 @@ async function findPorts() {
       if(found.length>1) addOption(menu,"","选择电桥串口");
       for(const path of found) addOption(menu,path,path.replace("/dev/cu.",""));
       if(found.includes(prev)) menu.value=prev;
-    } else if(navigator.serial) addOption(menu,"web","USB · 选择串口");
+    } else if(navigator.serial) addOption(menu,"web","选择串口");
     else addOption(menu,"","需使用 Mac 应用");
   } catch(e){say(e.message||String(e));}
   finally {busy=false;sync();}
@@ -258,7 +291,7 @@ async function connect() {
     info=id;
     if(Number($("hz").value)>id.max) $("hz").value=1000;
     disconnected=false;
-    current=null;chart="wave";
+    current=null;chart="read";
   } catch(e) {
     await closeLink();
     if(e.name!=="NotFoundError") say("连接失败。"+(e.message||String(e)));
@@ -289,7 +322,7 @@ async function start(kind) {
   if(items.length+frequencies.length>limit){say("本次记录最多 5,000 条。请导出并清空后继续。");return;}
   run=kind;stopping=false;say("");
   if(kind==="sweep") {sweep=[];chart="sweep";}
-  else if(chart==="sweep"||kind==="baseline") chart="wave";
+  else if(chart==="sweep") chart="read";
   $("progress").textContent="正在采样，暂时不要换件。";
   sync();
   try {
@@ -332,17 +365,29 @@ async function save(wave=false) {
 for(const f of presets) {
   const b=document.createElement("button"); b.dataset.hz=f;
   b.textContent=f>=1000?f/1000+"k":f;
-  b.onclick=()=>{$("hz").value=f;active("freqPresets","hz",String(f));};
+  b.title=f+" Hz"; b.setAttribute("aria-label",b.title);
+  b.onclick=()=>{$("hz").value=f;active("freqPresets","hz",String(f));display();};
   $("freqPresets").append(b);
 }
 historyItems.forEach((v,i)=>addOption($("sample"),i,v.title));
 for(const b of $("mode").children) b.onclick=()=>changeMode(b.dataset.mode==="history");
-for(const b of $("charts").children) b.onclick=()=>selectChart(b.dataset.chart);
+Array.from($("charts").children).forEach((b,i)=>{
+  b.dataset.fn="F"+(i+1);
+  b.setAttribute("aria-keyshortcuts",b.dataset.fn);
+  b.title=(b.title||b.textContent)+"  "+b.dataset.fn;
+  b.onclick=()=>selectChart(b.dataset.chart);
+});
 for(const name of ["single","continuous","sweep","baseline"]) $(name).onclick=()=>start(name);
-$("hz").oninput=()=>active("freqPresets","hz",$("hz").value);
+$("hz").oninput=()=>{active("freqPresets","hz",$("hz").value);display();};
+$("level").onchange=$("gain").onchange=display;
 $("port").onchange=sync;
 $("model").onchange=$("quantity").onchange=display;
-$("sample").onchange=selectArchive;
+$("sample").onchange=()=>selectArchive();
+$("prevSample").onclick=()=>recallSample(-1);
+$("nextSample").onclick=()=>recallSample(1);
+$("prevFrame").onclick=()=>recallFrame(past.seq-1);
+$("nextFrame").onclick=()=>recallFrame(past.seq+1);
+$("lastFrame").onclick=()=>recallFrame(shots.length,true);
 $("dismiss").onclick=()=>say("");
 $("help").onclick=()=>$("guide").showModal();
 $("closeGuide").onclick=()=>$("guide").close();
@@ -360,6 +405,13 @@ $("doClear").onclick=()=>{
   items=[];sweep=[];current=null;sync();
 };
 document.addEventListener("visibilitychange",()=>{if(document.hidden) stop();});
-document.addEventListener("keydown",e=>{if(e.key==="Escape")stop();});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Escape") stop();
+  if(e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||document.querySelector("dialog[open]")) return;
+  if(/^F[1-6]$/.test(e.key)){
+    e.preventDefault();
+    selectChart($("charts").children[Number(e.key.slice(1))-1].dataset.chart);
+  }
+});
 window.addEventListener("pagehide",()=>{stop();if(info&&!run)closeLink();});
 findPorts();

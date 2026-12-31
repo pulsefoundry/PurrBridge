@@ -10,7 +10,17 @@ final class Panel: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelega
     private var pending = false
     weak var window: NSWindow?
 
-    init(root: URL) { self.root = root }
+    let displayMenu: DisplayMenu
+
+    init(root: URL, defaults: UserDefaults = .standard) {
+        self.root = root
+        self.displayMenu = DisplayMenu(defaults: defaults)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView.url?.standardizedFileURL == root else { return }
+        displayMenu.showPreference(in: webView)
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

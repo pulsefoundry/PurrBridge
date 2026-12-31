@@ -44,17 +44,57 @@ const path = require("node:path");
     await p.goto(pathToFileURL(path.resolve(__dirname,"../host/web/index.html")).href);
     await p.waitForFunction(()=>document.getElementById("connect").disabled===false);
     assert.equal(await p.evaluate(()=>new Set([...document.querySelectorAll("[id]")].map(e=>e.id)).size===document.querySelectorAll("[id]").length),true);
+    const pages=["read","wave","trend","sweep","detail","log"];
+    const page=()=>p.getAttribute("#meter","data-page");
+    async function checkKeys(){
+      for(const [i,name] of pages.entries()) {
+        await p.keyboard.press("F"+(i+1));
+        assert.equal(await page(),name);
+        assert.equal(await p.getAttribute("#charts [aria-pressed=true]","data-chart"),name);
+      }
+      await p.keyboard.press("F1");
+    }
+    assert.equal(await page(),"read");
     await p.click("[data-mode=history]");
+    await checkKeys();
+    assert.equal(await p.getAttribute("#number","data-value"),"210.41");
+    assert.equal(await p.getAttribute("#angle","data-value"),"−89.38");
+    assert.equal(await p.textContent("#unit"),"nF");
+    assert.equal(await p.locator("#number path:not(.unlit)").count(),6);
+    await p.click("#nextSample");
+    assert.equal(await p.inputValue("#sample"),"1");
+    await p.click("#prevSample");
+    assert.equal(await p.inputValue("#sample"),"0");
+    const digitBox=await p.getAttribute("#number","viewBox");
+    await p.click("#prevFrame");
+    assert.equal(await p.textContent("#frameNum"),"11 / 12");
+    assert.equal(await p.textContent("#reading"),"210.40");
+    assert.equal(await p.getAttribute("#number","viewBox"),digitBox);
+    await p.click("#nextFrame");
+    assert.equal(await p.textContent("#frameNum"),"12 / 12");
+    await p.click("[data-chart=wave]");
+    for(const appearance of ["lcd","vfd"]) {
+      const before=await p.evaluate(()=>document.getElementById("chart").toDataURL());
+      await p.evaluate(a=>document.documentElement.dataset.screen=a,appearance);
+      await p.waitForFunction(old=>document.getElementById("chart").toDataURL()!==old,before);
+      assert.equal(await p.textContent("#reading"),"210.41");
+      assert.equal(await p.textContent("#phase"),"−89.38");
+    }
     for(let i=0;i<8;i++) {
       await p.selectOption("#sample",String(i));
       assert.equal(await p.locator("#rows tr").count(),12);
       assert.equal(await p.locator("#blank").isHidden(),true);
       assert.ok(await p.evaluate(()=>document.querySelector("canvas").toDataURL().length>5000));
+      await p.click("[data-chart=log]");
       await p.click("#exportWave");
       await p.click("#export");
       await p.locator("#rows tr").nth(1).click();
       assert.ok(await p.locator("#exportWave").isDisabled());
+      await p.click("[data-chart=wave]");
       assert.ok(await p.locator("#blank").isVisible());
+      await p.click("#lastFrame");
+      assert.equal(await page(),"wave");
+      assert.ok(await p.locator("#blank").isHidden());
     }
     assert.equal(await p.evaluate(()=>testState.packets.length),0);
     assert.deepEqual(await p.evaluate(()=>testState.csv.map(s=>s.trim().split("\n").length)),
@@ -63,6 +103,11 @@ const path = require("node:path");
     assert.ok(await p.locator("#blank").isHidden());
     await p.click('[data-mode="live"]');
     await p.click("#connect");
+    await checkKeys();
+    await p.click("#help");
+    await p.keyboard.press("F4");
+    assert.equal(await page(),"read");
+    await p.click("#closeGuide");
     assert.deepEqual(await p.evaluate(()=>testState.packets),["ID?\n","S?\n"]);
     await p.fill("#hz","20001");await p.click("#single");
     assert.ok(await p.isVisible("#notice"));
@@ -79,6 +124,7 @@ const path = require("node:path");
     assert.notEqual(await p.locator("#reading").innerText(),"—");
     await p.selectOption("#model","p");await p.selectOption("#quantity","R");
     await shot("#sweep",11);
+    assert.equal(await page(),"sweep");
     assert.ok(await p.locator("#blank").isHidden());
     await p.click("#continuous");
     await p.waitForFunction(()=>Number(document.querySelector("#count").innerText)>=13);
@@ -86,6 +132,7 @@ const path = require("node:path");
     const num=await p.locator("#count").innerText();
     await p.waitForTimeout(480);
     assert.equal(await p.locator("#count").innerText(),num);
+    await p.click("[data-chart=log]");
     await p.click("#clear");await p.click("#cancelClear");
     assert.equal(await p.locator("#count").innerText(),num);
     await p.click("#clear");await p.click("#doClear");
@@ -97,10 +144,15 @@ const path = require("node:path");
     assert.equal(await p.locator("#count").innerText(),"0");
     await p.click('[data-mode="history"]');
     for(const width of [1250,1000,860,705,390]){
-      await p.setViewportSize({width,height:710});
-      assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth), "overflow at "+width);
+      await p.setViewportSize({width,height:610});
+      for(const name of pages) {
+        await p.click("[data-chart="+name+"]");
+        assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth), name+" overflow at "+width);
+        if(width>=860)
+          assert.ok(await p.evaluate(()=>document.documentElement.scrollHeight<=window.innerHeight), name+" too tall at "+width);
+      }
     }
     assert.deepEqual(errors,[]);
-    console.log("Offline UI: read-only replay, both CSV exports, range validation, acquisition, stop, reset, bad CRC, 5 widths OK");
+    console.log("Offline UI: F1–F6, both screens, replay, CSV exports, range, acquisition, stop, reset, bad CRC, 5 widths OK");
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

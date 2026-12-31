@@ -26,11 +26,11 @@ final class App: NSObject, NSApplicationDelegate {
         view.navigationDelegate = panel
         view.allowsBackForwardNavigationGestures = false
         let available = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 880)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: min(1250,available.width-32),
-                                             height: min(815,available.height-60)),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: min(1140,available.width-32),
+                                             height: min(672,available.height-60)),
                           styleMask: [.titled,.closable,.miniaturizable,.resizable],
                           backing: .buffered, defer: false)
-        window.title = "PurrBridge  ·  R1B"
+        window.title = "PurrBridge R1B"
         window.contentMinSize = NSSize(width: 860, height: 610)
         window.contentView = view
         window.isReleasedWhenClosed = false
@@ -52,6 +52,7 @@ final class App: NSObject, NSApplicationDelegate {
         addMenu("编辑", [("撤销",Selector(("undo:")),"z"),("剪切",#selector(NSText.cut(_:)),"x"),
                            ("复制",#selector(NSText.copy(_:)),"c"),("粘贴",#selector(NSText.paste(_:)),"v"),
                            ("全选",#selector(NSText.selectAll(_:)),"a")])
+        panel.displayMenu.install(on: bar, view: view)
         addMenu("窗口", [("最小化",#selector(NSWindow.miniaturize(_:)),"m"),
                            ("关闭",#selector(NSWindow.performClose(_:)),"w")])
         NSApp.mainMenu = bar
