@@ -1,8 +1,8 @@
 # PurrBridge R1B · 四线 LCR 电桥
 
-PurrBridge 用一颗 STM32G431CBT6 产生正弦激励，同时采集元件两端的电压和流经元件的电流。通过两路基波的幅度和相位，可以求出复阻抗。首板已经用四线开尔文夹测过电阻和电容。补装 U8 后可以通过一根 USB-C 数据线独立启动。新固件的带载精度及电感测量仍待验证。
+PurrBridge 用一颗 STM32G431CBT6 产生正弦激励，同时采集元件两端的电压和流经元件的电流。通过两路基波的幅度和相位，可以求出复阻抗。首板已经用四线开尔文夹测过电阻和电容。补装 U8 后可以通过一根 USB-C 数据线独立启动，在 Mac 应用或终端里查看测量结果。带载精度和电感测量仍待验证。
 
-[Mac 应用](host) · [USB 固件与协议](firmware/usb) · [冷启动实测](measurements/2026-12-31) · [原理图 PDF](docs/PurrBridge-R1B.pdf) · [KiCad 工程](hardware) · [生产文件](fab) · [固件与接线](firmware) · [实测数据与复算](measurements)
+[终端上位机](#终端上位机) · [Mac 应用](host) · [USB 固件与协议](firmware/usb) · [冷启动实测](measurements/2026-12-31) · [原理图 PDF](docs/PurrBridge-R1B.pdf) · [KiCad 工程](hardware) · [生产文件](fab) · [固件与接线](firmware) · [实测数据与复算](measurements)
 
 [![PurrBridge R1B 首板实拍，左侧为 SWD，右上为 USB-C，下方是两红两黑的四线接口](docs/PurrBridge-R1B.jpg)](docs/PurrBridge-R1B.jpg)
 
@@ -14,7 +14,29 @@ R1B 已通过 USB-C 独立冷启动。打开 [PurrBridge 上位机](host)，选�
 
 [![PurrBridge 的本地历史回放界面，224J100 薄膜电容样品](docs/PurrBridge-USB.png)](host)
 
-*上图回放的是 12 月 25 日的原始采样。12 月 31 日独立启动时没有接夹具。USB 版的带载验证和开短路补偿仍待完成。*
+*上图回放的是 12 月 25 日的原始采样。12 月 31 日独立启动时没有接夹具。下方两张终端截图展示了后续的 USB 带载读数。*
+
+## 终端上位机
+
+[下载终端版（ZIP）](https://github.com/pulsefoundry/PurrBridge/raw/refs/heads/main/host/tui/PurrBridge-Terminal.zip) · [操作与源码](host/tui) · [动态演示](docs/PurrBridge-Modern.gif)
+
+解压后打开 `PurrBridge.command` 或 `PurrBridge-Modern.command`。也可以在仓库根目录用 Python 3.9 或更新版启动。
+
+```sh
+python3 host/purrbridge.py tui
+```
+
+默认回放 8 组实测样品。按 `T` 预览五套主题，回车保存，`Esc` 取消。按 `1` 至 `6` 切换读数、波形、趋势、扫频、参数和记录。连接实物前先断开其他上位机的串口，再按 `C` 选择电桥。按 `?` 查看全部快捷键。
+
+**MODERN · 连续测量**　5 kHz、200 mV，自动量程选用 G3。第 84 帧显示串联等效电容 1.0099 nF，相位 −88.95°。
+
+[![PurrBridge 现代主题，USB 连续测量，1.0099 nF，状态 OK](docs/PurrBridge-Terminal-Modern.png)](docs/PurrBridge-Terminal-Modern.png)
+
+**MINIMAL · 读数告警**　5 kHz、100 mV，固定 G1。第 162 帧显示 1.0500 nF，同时出现 `I_SPAN!`。跨阻通道的整帧峰峰值异常，这一帧仅用于排查。按 `5` 可对照整帧和基波的峰峰值。
+
+[![PurrBridge 黑白极简主题，保留第 162 帧，屏幕底部提示 I_SPAN](docs/PurrBridge-Terminal-Minimal.png)](docs/PurrBridge-Terminal-Minimal.png)
+
+*两张截图均来自 2027 年 1 月 1 日的 PB2 2.0.0 USB 实测，点击可看原尺寸。两帧的激励和挡位不同。主题只改变显示，`OK` 不代表仪器已校准。*
 
 ## 首板测到了什么
 

@@ -14,6 +14,7 @@ done
 cc -std=c11 -Wall -Wextra -Werror -O2 -Ifirmware/usb tests/demod.c firmware/usb/bridge.c -lm -o "$tmp/demod"
 python3 -B tests/replay_adc.py "$tmp/demod"
 python3 -B tests/host.py
+python3 -B tests/terminal.py
 node tests/host.cjs
 node tests/fixture.cjs
 if test -n "$(printenv CHROMIUM || true)"; then node tests/ui.cjs; fi
